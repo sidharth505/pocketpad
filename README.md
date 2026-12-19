@@ -4,6 +4,8 @@ Turn your Android phone into a low-latency wireless game controller for your Win
 
 PocketPad streams controller state using a compact **20-byte Little-Endian binary UDP packet** (`<2sIBHhhhhBBB`) and pairs over **UDP discovery (`:55550`)**, **UDP input (`:55551`)**, and **HTTP/WebSocket (`:55552`)** for QR pairing, RTT ping telemetry, profile switching, and Xbox rumble haptics.
 
+> **Direct Android APK Download:** [Download PocketPad.apk](https://github.com/sidharth505/pocketpad/raw/main/PocketPad.apk) *(Android 5.0+ / API 21+)*
+
 ---
 
 ## Features
@@ -81,7 +83,7 @@ Right-click `Start_PocketPad.bat` → **Send to** → **Desktop (create shortcut
 
 ### 2. Android Phone Setup
 
-1. Copy **`PocketPad.apk`** to your Android phone and tap it to install (allow *Install unknown apps* if prompted), **or** install via USB debugging:
+1. **[Download PocketPad.apk](https://github.com/sidharth505/pocketpad/raw/main/PocketPad.apk)** directly on your Android phone and tap it to install (allow *Install unknown apps* if prompted), **or** install from your PC via USB debugging:
    ```powershell
    adb install -r PocketPad.apk
    ```

@@ -1,0 +1,25 @@
+{
+  "name": "xbox_default",
+  "display_name": "Xbox 360 Controller",
+  "mode": "xbox",
+  "deadzone": 0.08,
+  "mouse_sensitivity": 15.0,
+  "mouse_curve": 1.2,
+  "left_stick": {
+    "type": "xbox_left_stick"
+  },
+  "right_stick": {
+    "type": "xbox_right_stick"
+  },
+  "triggers": {
+    "lt": {
+      "type": "xbox_lt",
+      "threshold": 30
+    },
+    "rt": {
+      "type": "xbox_rt",
+      "threshold": 30
+    }
+  },
+  "buttons": {}
+}

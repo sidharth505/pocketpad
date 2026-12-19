@@ -1,0 +1,33 @@
+# Secrets & signing keys
+.env
+.env.*
+*.pem
+*.key
+*.jks
+*.keystore
+id_rsa*
+credentials.json
+
+# Python / Virtual Environment / Tests
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Android / Gradle / IDE
+android_apk/.gradle/
+android_apk/build/
+android_apk/app/build/
+android_apk/local.properties
+.idea/
+*.iml
+
+# Flutter build artifacts
+mobile_app/.dart_tool/
+mobile_app/build/
+
+# OS files
+.DS_Store
+Thumbs.db

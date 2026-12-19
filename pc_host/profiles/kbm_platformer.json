@@ -1,0 +1,47 @@
+{
+  "name": "kbm_platformer",
+  "display_name": "KBM - Platformer",
+  "mode": "kbm",
+  "deadzone": 0.18,
+  "mouse_sensitivity": 12.0,
+  "mouse_curve": 1.0,
+  "left_stick": {
+    "type": "arrows",
+    "up": "UP",
+    "down": "DOWN",
+    "left": "LEFT",
+    "right": "RIGHT"
+  },
+  "right_stick": {
+    "type": "none"
+  },
+  "triggers": {
+    "lt": {
+      "type": "key",
+      "key": "LSHIFT",
+      "threshold": 40
+    },
+    "rt": {
+      "type": "key",
+      "key": "LCTRL",
+      "threshold": 40
+    }
+  },
+  "buttons": {
+    "A": { "type": "key", "key": "SPACE" },
+    "B": { "type": "key", "key": "X" },
+    "X": { "type": "key", "key": "Z" },
+    "Y": { "type": "key", "key": "C" },
+    "LB": { "type": "key", "key": "Q" },
+    "RB": { "type": "key", "key": "E" },
+    "Back": { "type": "key", "key": "TAB" },
+    "Start": { "type": "key", "key": "ESC" },
+    "L3": { "type": "none" },
+    "R3": { "type": "none" },
+    "DUp": { "type": "key", "key": "UP" },
+    "DDown": { "type": "key", "key": "DOWN" },
+    "DLeft": { "type": "key", "key": "LEFT" },
+    "DRight": { "type": "key", "key": "RIGHT" },
+    "Guide": { "type": "none" }
+  }
+}

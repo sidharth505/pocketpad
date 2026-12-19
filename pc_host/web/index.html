@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PocketPad Host Dashboard</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Status Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="6" width="20" height="12" rx="4" />
+            <path d="M6 12h4" />
+            <path d="M8 10v4" />
+            <circle cx="15.5" cy="10.5" r="1" fill="currentColor" stroke="none" />
+            <circle cx="17.5" cy="12.5" r="1" fill="currentColor" stroke="none" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title-row">
+            <h1>PocketPad Host</h1>
+            <span class="badge badge-neutral" id="host-version-badge">v1</span>
+          </div>
+          <p class="brand-subtitle">Low-latency Windows PC Virtual Controller &amp; KBM Bridge</p>
+        </div>
+      </div>
+
+      <div class="topbar-pills">
+        <div class="status-pill" id="ws-status-pill" title="Dashboard WebSocket connection">
+          <span class="dot dot-warn" id="ws-status-dot"></span>
+          <span id="ws-status-text">Connecting...</span>
+        </div>
+        <div class="status-pill" id="phone-status-pill" title="Connected Android device">
+          <span class="dot dot-muted" id="phone-status-dot"></span>
+          <span id="phone-status-text">No Phone Connected</span>
+        </div>
+        <div class="status-pill mono" id="rtt-pill" title="Round-trip latency">
+          <span class="pill-label">RTT</span>
+          <span id="rtt-value">-- ms</span>
+        </div>
+        <div class="status-pill" id="active-mode-pill" title="Current active input profile">
+          <span class="pill-label">Profile</span>
+          <span id="active-profile-badge">xbox_default</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="dashboard-grid">
+      <!-- Left Column: Pairing + System Status -->
+      <section class="column-left">
+        <!-- Pairing Card -->
+        <article class="card pairing-card">
+          <div class="card-header">
+            <div>
+              <h2>Phone Pairing</h2>
+              <p class="card-subtitle">Scan with the PocketPad Android app to pair instantly</p>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" id="refresh-qr-btn" title="Refresh status &amp; QR code">
+              Refresh
+            </button>
+          </div>
+
+          <div class="pairing-layout">
+            <div class="qr-frame">
+              <img id="qr-image" src="/api/qr.svg" alt="PocketPad Pairing QR Code" />
+            </div>
+
+            <div class="pairing-details">
+              <div class="kv-grid">
+                <div class="kv-item">
+                  <span class="kv-label">LAN IP Address</span>
+                  <div class="kv-value-row">
+                    <code class="kv-value" id="lan-ip-value">...</code>
+                    <button type="button" class="btn-icon copy-btn" data-copy-target="lan-ip-value" title="Copy LAN IP">Copy</button>
+                  </div>
+                </div>
+                <div class="kv-item">
+                  <span class="kv-label">Pairing Token</span>
+                  <div class="kv-value-row">
+                    <code class="kv-value token-code" id="token-value">...</code>
+                    <button type="button" class="btn-icon copy-btn" data-copy-target="token-value" title="Copy token">Copy</button>
+                  </div>
+                </div>
+                <div class="kv-item">
+                  <span class="kv-label">UDP Input / Discovery</span>
+                  <code class="kv-value" id="udp-ports-value">55551 / 55550</code>
+                </div>
+                <div class="kv-item">
+                  <span class="kv-label">HTTP &amp; WebSocket</span>
+                  <code class="kv-value" id="ws-port-value">55552</code>
+                </div>
+              </div>
+
+              <div class="uri-box">
+                <span class="kv-label">Pairing URI</span>
+                <div class="copy-box">
+                  <code id="pairing-uri-value">pocketpad://...</code>
+                  <button type="button" class="btn btn-secondary btn-xs copy-btn" data-copy-target="pairing-uri-value">Copy</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="hint-callout">
+            <div class="hint-title">USB Tethering &amp; Manual Connect</div>
+            <p>
+              For minimal jitter or restricted Wi-Fi networks, enable <strong>USB Tethering</strong> on your Android phone,
+              click <strong>Refresh</strong> above to pick up the tethered interface IP, or enter
+              <code id="manual-connect-hint">192.168.x.x:55551</code> manually in PocketPad.
+            </p>
+          </div>
+        </article>
+
+        <!-- System & Connection Status Card -->
+        <article class="card system-card">
+          <div class="card-header">
+            <div>
+              <h2>System &amp; Connection Status</h2>
+              <p class="card-subtitle">Driver readiness, telemetry &amp; Windows Firewall setup</p>
+            </div>
+            <span class="badge badge-neutral" id="vigem-badge">Checking ViGEmBus...</span>
+          </div>
+
+          <div class="driver-alert hidden" id="vigem-missing-box" role="alert">
+            <div class="alert-title">ViGEmBus Driver Not Detected</div>
+            <p>
+              Virtual Xbox 360 emulation requires the <strong>Nefarius ViGEmBus</strong> driver on Windows.
+              <strong>Keyboard &amp; Mouse (KBM)</strong> profiles still work without it.
+            </p>
+            <ol class="install-steps">
+              <li>Download the latest signed <code>ViGEmBus_x64.msi</code> installer from GitHub:
+                <code class="inline-url">https://github.com/nefarius/ViGEmBus/releases</code>
+              </li>
+              <li>Run the installer with Administrator privileges and restart PocketPad Host.</li>
+            </ol>
+          </div>
+
+          <div class="telemetry-grid">
+            <div class="telemetry-tile">
+              <span class="tile-label">Phone Status</span>
+              <span class="tile-value" id="tel-phone-status">Waiting</span>
+            </div>
+            <div class="telemetry-tile">
+              <span class="tile-label">Device Name</span>
+              <span class="tile-value" id="tel-phone-name">—</span>
+            </div>
+            <div class="telemetry-tile">
+              <span class="tile-label">Live RTT Ping</span>
+              <span class="tile-value mono" id="tel-rtt">— ms</span>
+            </div>
+            <div class="telemetry-tile">
+              <span class="tile-label">WS Clients</span>
+              <span class="tile-value mono" id="tel-clients">0</span>
+            </div>
+          </div>
+
+          <div class="firewall-section">
+            <div class="firewall-header">
+              <span class="kv-label">Windows Firewall Setup (Run in Admin PowerShell)</span>
+              <span class="firewall-ports">UDP 55550, 55551 &bull; TCP 55552</span>
+            </div>
+            <div class="copy-box">
+              <code id="firewall-cmd">powershell -ExecutionPolicy Bypass -File .\setup_firewall.ps1</code>
+              <button type="button" class="btn btn-secondary btn-xs copy-btn" data-copy-target="firewall-cmd">Copy</button>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- Right Column: Live Controller Visualizer + Profile & Keybinding Editor -->
+      <section class="column-right">
+        <!-- Live Xbox 360 Controller SVG Visualizer -->
+        <article class="card visualizer-card">
+          <div class="card-header">
+            <div>
+              <h2>Live Xbox 360 Controller Visualizer</h2>
+              <p class="card-subtitle">Real-time input stream from <code>/ws</code> &bull; Seq <span class="mono" id="vis-seq">0</span></p>
+            </div>
+            <div class="vis-badges">
+              <span class="badge badge-neutral hidden" id="vis-reset-badge">RESET</span>
+              <span class="badge badge-muted" id="vis-stream-badge">Idle</span>
+            </div>
+          </div>
+
+          <div class="visualizer-stage">
+            <!-- Analog Trigger Meters -->
+            <div class="trigger-bars">
+              <div class="trigger-meter">
+                <div class="trigger-meter-head">
+                  <span>LT</span>
+                  <span class="mono" id="lt-val">0</span>
+                </div>
+                <div class="trigger-track">
+                  <div class="trigger-fill" id="lt-bar"></div>
+                </div>
+              </div>
+              <div class="trigger-meter">
+                <div class="trigger-meter-head">
+                  <span>RT</span>
+                  <span class="mono" id="rt-val">0</span>
+                </div>
+                <div class="trigger-track">
+                  <div class="trigger-fill" id="rt-bar"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Xbox 360 Controller Vector Graphic -->
+            <svg id="xbox-svg" viewBox="0 0 640 380" role="img" aria-label="Live Xbox 360 Controller State">
+              <defs>
+                <linearGradient id="bodyGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#222b3d" />
+                  <stop offset="100%" stop-color="#131926" />
+                </linearGradient>
+                <linearGradient id="shellHighlight" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="rgba(255,255,255,0.08)" />
+                  <stop offset="100%" stop-color="rgba(255,255,255,0.01)" />
+                </linearGradient>
+              </defs>
+
+              <!-- Triggers (visual shoulder caps behind bumpers) -->
+              <g id="svg-lt" class="ctrl-part">
+                <path d="M120 46 Q155 24 205 32 L212 52 Q158 46 118 62 Z" class="trigger-cap" />
+                <path id="svg-lt-fill" d="M120 46 Q155 24 205 32 L212 52 Q158 46 118 62 Z" class="trigger-cap-active" opacity="0" />
+                <text x="164" y="45" class="ctrl-label-sm">LT</text>
+              </g>
+              <g id="svg-rt" class="ctrl-part">
+                <path d="M520 46 Q485 24 435 32 L428 52 Q482 46 522 62 Z" class="trigger-cap" />
+                <path id="svg-rt-fill" d="M520 46 Q485 24 435 32 L428 52 Q482 46 522 62 Z" class="trigger-cap-active" opacity="0" />
+                <text x="476" y="45" class="ctrl-label-sm">RT</text>
+              </g>
+
+              <!-- Bumpers LB / RB -->
+              <g id="btn-LB" class="ctrl-btn">
+                <path d="M102 74 Q155 48 222 58 L226 80 Q158 72 104 92 Z" class="bumper-shape" />
+                <text x="165" y="76" class="ctrl-label">LB</text>
+              </g>
+              <g id="btn-RB" class="ctrl-btn">
+                <path d="M538 74 Q485 48 418 58 L414 80 Q482 72 536 92 Z" class="bumper-shape" />
+                <text x="475" y="76" class="ctrl-label">RB</text>
+              </g>
+
+              <!-- Controller Outer Shell -->
+              <path d="M125 84
+                       C165 72, 235 76, 320 76
+                       C405 76, 475 72, 515 84
+                       C565 98, 598 160, 596 250
+                       C594 316, 560 348, 526 346
+                       C494 344, 466 300, 444 266
+                       C424 238, 392 232, 320 232
+                       C248 232, 216 238, 196 266
+                       C174 300, 146 344, 114 346
+                       C80 348, 46 316, 44 250
+                       C42 160, 75 98, 125 84 Z"
+                    fill="url(#bodyGrad)" stroke="#334155" stroke-width="2.5" />
+              <path d="M132 90
+                       C170 79, 238 82, 320 82
+                       C402 82, 470 79, 508 90
+                       C552 103, 584 156, 585 238"
+                    fill="none" stroke="url(#shellHighlight)" stroke-width="2" />
+
+              <!-- Center Cluster: Back, Guide, Start -->
+              <g id="btn-Back" class="ctrl-btn">
+                <rect x="242" y="138" width="30" height="18" rx="9" class="pill-btn" />
+                <text x="257" y="170" class="ctrl-label-xs">BACK</text>
+              </g>
+              <g id="btn-Guide" class="ctrl-btn">
+                <circle cx="320" cy="144" r="22" class="guide-ring" />
+                <path d="M311 135 L329 153 M329 135 L311 153" class="guide-x" />
+              </g>
+              <g id="btn-Start" class="ctrl-btn">
+                <rect x="368" y="138" width="30" height="18" rx="9" class="pill-btn" />
+                <text x="383" y="170" class="ctrl-label-xs">START</text>
+              </g>
+
+              <!-- Left Analog Stick (LS + L3) -->
+              <g id="stick-left-group" transform="translate(158, 148)">
+                <circle cx="0" cy="0" r="42" class="stick-well" />
+                <line x1="-32" y1="0" x2="32" y2="0" class="stick-crosshair" />
+                <line x1="0" y1="-32" x2="0" y2="32" class="stick-crosshair" />
+                <g id="stick-left-cap">
+                  <circle cx="0" cy="0" r="24" class="stick-cap" />
+                  <circle cx="0" cy="0" r="16" class="stick-cap-inner" />
+                  <text x="0" y="4" class="ctrl-label-xs">L3</text>
+                </g>
+              </g>
+
+              <!-- D-Pad -->
+              <g id="dpad-group" transform="translate(230, 224)">
+                <circle cx="0" cy="0" r="40" class="dpad-well" />
+                <g id="btn-DUp" class="ctrl-btn">
+                  <path d="M-12 -34 L12 -34 L12 -12 L-12 -12 Z" rx="3" class="dpad-arm" />
+                  <polygon points="0,-29 -5,-20 5,-20" class="dpad-arrow" />
+                </g>
+                <g id="btn-DDown" class="ctrl-btn">
+                  <path d="M-12 12 L12 12 L12 34 L-12 34 Z" class="dpad-arm" />
+                  <polygon points="0,29 -5,20 5,20" class="dpad-arrow" />
+                </g>
+                <g id="btn-DLeft" class="ctrl-btn">
+                  <path d="M-34 -12 L-12 -12 L-12 12 L-34 12 Z" class="dpad-arm" />
+                  <polygon points="-29,0 -20,-5 -20,5" class="dpad-arrow" />
+                </g>
+                <g id="btn-DRight" class="ctrl-btn">
+                  <path d="M12 -12 L34 -12 L34 12 L12 12 Z" class="dpad-arm" />
+                  <polygon points="29,0 20,-5 20,5" class="dpad-arrow" />
+                </g>
+                <rect x="-12" y="-12" width="24" height="24" class="dpad-center" />
+              </g>
+
+              <!-- Right Analog Stick (RS + R3) -->
+              <g id="stick-right-group" transform="translate(410, 224)">
+                <circle cx="0" cy="0" r="42" class="stick-well" />
+                <line x1="-32" y1="0" x2="32" y2="0" class="stick-crosshair" />
+                <line x1="0" y1="-32" x2="0" y2="32" class="stick-crosshair" />
+                <g id="stick-right-cap">
+                  <circle cx="0" cy="0" r="24" class="stick-cap" />
+                  <circle cx="0" cy="0" r="16" class="stick-cap-inner" />
+                  <text x="0" y="4" class="ctrl-label-xs">R3</text>
+                </g>
+              </g>
+
+              <!-- ABXY Face Buttons -->
+              <g id="abxy-group" transform="translate(486, 148)">
+                <g id="btn-Y" class="ctrl-btn face-y" transform="translate(0, -34)">
+                  <circle cx="0" cy="0" r="16" class="face-circle" />
+                  <text x="0" y="5" class="face-letter">Y</text>
+                </g>
+                <g id="btn-B" class="ctrl-btn face-b" transform="translate(34, 0)">
+                  <circle cx="0" cy="0" r="16" class="face-circle" />
+                  <text x="0" y="5" class="face-letter">B</text>
+                </g>
+                <g id="btn-A" class="ctrl-btn face-a" transform="translate(0, 34)">
+                  <circle cx="0" cy="0" r="16" class="face-circle" />
+                  <text x="0" y="5" class="face-letter">A</text>
+                </g>
+                <g id="btn-X" class="ctrl-btn face-x" transform="translate(-34, 0)">
+                  <circle cx="0" cy="0" r="16" class="face-circle" />
+                  <text x="0" y="5" class="face-letter">X</text>
+                </g>
+              </g>
+            </svg>
+
+            <!-- Live Numeric Readout -->
+            <div class="axis-readout mono">
+              <span>LS: (<strong id="readout-lx">0</strong>, <strong id="readout-ly">0</strong>)</span>
+              <span>RS: (<strong id="readout-rx">0</strong>, <strong id="readout-ry">0</strong>)</span>
+              <span>Buttons: <strong id="readout-buttons">None</strong></span>
+            </div>
+          </div>
+        </article>
+
+        <!-- Mode & Profile Switcher + Keybinding Editor -->
+        <article class="card profiles-card">
+          <div class="card-header">
+            <div>
+              <h2>Mode, Profile Switcher &amp; Keybinding Editor</h2>
+              <p class="card-subtitle">Switch between Xbox 360 and Keyboard &amp; Mouse profiles or customize bindings</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="new-custom-btn">+ Custom Profile</button>
+          </div>
+
+          <!-- Profile Switcher Pills -->
+          <div class="profile-switcher" id="profile-switcher" role="tablist" aria-label="Input Profiles">
+            <!-- Populated dynamically from GET /api/profiles -->
+          </div>
+
+          <!-- Keybinding Editor Form -->
+          <form id="profile-editor-form" class="editor-form">
+            <div class="editor-meta-grid">
+              <label class="field">
+                <span>Profile ID (filename)</span>
+                <input type="text" id="edit-name" required pattern="[a-zA-Z0-9_-]+" maxlength="64" placeholder="custom" />
+              </label>
+              <label class="field">
+                <span>Display Name</span>
+                <input type="text" id="edit-display-name" required placeholder="Custom KBM" />
+              </label>
+              <label class="field">
+                <span>Input Mode</span>
+                <select id="edit-mode">
+                  <option value="xbox">Xbox 360 Controller (ViGEmBus)</option>
+                  <option value="kbm">Keyboard &amp; Mouse (SendInput)</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="tuning-grid">
+              <label class="field">
+                <span>Stick Deadzone (<strong class="mono" id="val-deadzone">0.12</strong>)</span>
+                <input type="range" id="edit-deadzone" min="0" max="0.5" step="0.01" value="0.12" />
+              </label>
+              <label class="field">
+                <span>Mouse Sensitivity (<strong class="mono" id="val-sensitivity">15.0</strong>)</span>
+                <input type="range" id="edit-sensitivity" min="1" max="60" step="0.5" value="15" />
+              </label>
+              <label class="field">
+                <span>Mouse Curve (<strong class="mono" id="val-curve">1.2</strong>)</span>
+                <input type="range" id="edit-curve" min="0.5" max="3.0" step="0.1" value="1.2" />
+              </label>
+            </div>
+
+            <div id="xbox-mode-note" class="hint-callout hidden">
+              <div class="hint-title">Xbox 360 Pass-through Mode</div>
+              <p>
+                In <strong>xbox</strong> mode, gamepad inputs pass directly to the virtual Xbox 360 controller
+                using the configured stick deadzone. Switch mode to <strong>Keyboard &amp; Mouse</strong> to customize key &amp; mouse bindings.
+              </p>
+            </div>
+
+            <div id="kbm-editor-sections">
+              <!-- Sticks & Triggers -->
+              <div class="subcard-grid">
+                <div class="subcard">
+                  <h3>Analog Sticks</h3>
+                  <div class="stick-config">
+                    <div class="stick-row">
+                      <label class="field">
+                        <span>Left Stick</span>
+                        <select id="ls-type">
+                          <option value="wasd">WASD / Directional Keys</option>
+                          <option value="arrows">Arrow Keys</option>
+                          <option value="keys">Custom Directional Keys</option>
+                          <option value="mouse">Relative Mouse Look</option>
+                          <option value="none">Unbound</option>
+                        </select>
+                      </label>
+                      <div class="dir-keys" id="ls-keys-grid">
+                        <input type="text" id="ls-up" list="key-options" placeholder="Up (W)" aria-label="Left Stick Up Key" />
+                        <input type="text" id="ls-down" list="key-options" placeholder="Down (S)" aria-label="Left Stick Down Key" />
+                        <input type="text" id="ls-left" list="key-options" placeholder="Left (A)" aria-label="Left Stick Left Key" />
+                        <input type="text" id="ls-right" list="key-options" placeholder="Right (D)" aria-label="Left Stick Right Key" />
+                      </div>
+                    </div>
+
+                    <div class="stick-row">
+                      <label class="field">
+                        <span>Right Stick</span>
+                        <select id="rs-type">
+                          <option value="mouse">Relative Mouse Look</option>
+                          <option value="wasd">WASD / Directional Keys</option>
+                          <option value="arrows">Arrow Keys</option>
+                          <option value="keys">Custom Directional Keys</option>
+                          <option value="none">Unbound</option>
+                        </select>
+                      </label>
+                      <div class="dir-keys hidden" id="rs-keys-grid">
+                        <input type="text" id="rs-up" list="key-options" placeholder="Up" aria-label="Right Stick Up Key" />
+                        <input type="text" id="rs-down" list="key-options" placeholder="Down" aria-label="Right Stick Down Key" />
+                        <input type="text" id="rs-left" list="key-options" placeholder="Left" aria-label="Right Stick Left Key" />
+                        <input type="text" id="rs-right" list="key-options" placeholder="Right" aria-label="Right Stick Right Key" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="subcard">
+                  <h3>Analog Triggers (LT / RT)</h3>
+                  <div class="trigger-config" id="triggers-config">
+                    <!-- LT & RT rows populated by JS -->
+                  </div>
+                </div>
+              </div>
+
+              <!-- Button Bindings Grid -->
+              <div class="subcard">
+                <div class="subcard-head">
+                  <h3>Controller Button Mappings</h3>
+                  <span class="card-subtitle">Map each gamepad button to a keyboard key or mouse button</span>
+                </div>
+                <div class="bindings-grid" id="buttons-config">
+                  <!-- Button rows populated by JS -->
+                </div>
+              </div>
+            </div>
+
+            <div class="editor-actions">
+              <span class="save-feedback" id="save-feedback" role="status"></span>
+              <div class="action-buttons">
+                <button type="submit" class="btn btn-secondary" id="save-profile-btn">Save Profile</button>
+                <button type="button" class="btn btn-primary" id="save-activate-btn">Save &amp; Activate</button>
+              </div>
+            </div>
+          </form>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <!-- Datalist of all keyboard keys supported by kbm_backend.py -->
+  <datalist id="key-options">
+    <option value="W"></option>
+    <option value="A"></option>
+    <option value="S"></option>
+    <option value="D"></option>
+    <option value="E"></option>
+    <option value="R"></option>
+    <option value="F"></option>
+    <option value="Q"></option>
+    <option value="C"></option>
+    <option value="V"></option>
+    <option value="G"></option>
+    <option value="B"></option>
+    <option value="H"></option>
+    <option value="I"></option>
+    <option value="J"></option>
+    <option value="K"></option>
+    <option value="L"></option>
+    <option value="M"></option>
+    <option value="N"></option>
+    <option value="O"></option>
+    <option value="P"></option>
+    <option value="T"></option>
+    <option value="U"></option>
+    <option value="Y"></option>
+    <option value="Z"></option>
+    <option value="X"></option>
+    <option value="1"></option>
+    <option value="2"></option>
+    <option value="3"></option>
+    <option value="4"></option>
+    <option value="5"></option>
+    <option value="6"></option>
+    <option value="7"></option>
+    <option value="8"></option>
+    <option value="9"></option>
+    <option value="0"></option>
+    <option value="SPACE"></option>
+    <option value="LSHIFT"></option>
+    <option value="RSHIFT"></option>
+    <option value="SHIFT"></option>
+    <option value="LCTRL"></option>
+    <option value="RCTRL"></option>
+    <option value="CTRL"></option>
+    <option value="LALT"></option>
+    <option value="RALT"></option>
+    <option value="ALT"></option>
+    <option value="TAB"></option>
+    <option value="ESC"></option>
+    <option value="ESCAPE"></option>
+    <option value="ENTER"></option>
+    <option value="RETURN"></option>
+    <option value="BACKSPACE"></option>
+    <option value="CAPSLOCK"></option>
+    <option value="NUMLOCK"></option>
+    <option value="DELETE"></option>
+    <option value="INSERT"></option>
+    <option value="HOME"></option>
+    <option value="END"></option>
+    <option value="PAGEUP"></option>
+    <option value="PAGEDOWN"></option>
+    <option value="SNAPSHOT"></option>
+    <option value="LWIN"></option>
+    <option value="RWIN"></option>
+    <option value="F1"></option>
+    <option value="F2"></option>
+    <option value="F3"></option>
+    <option value="F4"></option>
+    <option value="F5"></option>
+    <option value="F6"></option>
+    <option value="F7"></option>
+    <option value="F8"></option>
+    <option value="F9"></option>
+    <option value="F10"></option>
+    <option value="F11"></option>
+    <option value="F12"></option>
+    <option value="UP"></option>
+    <option value="DOWN"></option>
+    <option value="LEFT"></option>
+    <option value="RIGHT"></option>
+    <option value="SEMICOLON"></option>
+    <option value="EQUALS"></option>
+    <option value="COMMA"></option>
+    <option value="MINUS"></option>
+    <option value="PERIOD"></option>
+    <option value="SLASH"></option>
+    <option value="GRAVE"></option>
+    <option value="LBRACKET"></option>
+    <option value="BACKSLASH"></option>
+    <option value="RBRACKET"></option>
+    <option value="APOSTROPHE"></option>
+    <option value="PAUSE"></option>
+    <option value="PRINT"></option>
+    <option value="SCROLLLOCK"></option>
+    <option value="APPS"></option>
+    <option value="NUMPAD0"></option>
+    <option value="NUMPAD1"></option>
+    <option value="NUMPAD2"></option>
+    <option value="NUMPAD3"></option>
+    <option value="NUMPAD4"></option>
+    <option value="NUMPAD5"></option>
+    <option value="NUMPAD6"></option>
+    <option value="NUMPAD7"></option>
+    <option value="NUMPAD8"></option>
+    <option value="NUMPAD9"></option>
+    <option value="MULTIPLY"></option>
+    <option value="ADD"></option>
+    <option value="SUBTRACT"></option>
+    <option value="DECIMAL"></option>
+    <option value="DIVIDE"></option>
+  </datalist>
+
+  <datalist id="mouse-options">
+    <option value="left"></option>
+    <option value="right"></option>
+    <option value="middle"></option>
+  </datalist>
+
+  <script src="/app.js"></script>
+</body>
+</html>

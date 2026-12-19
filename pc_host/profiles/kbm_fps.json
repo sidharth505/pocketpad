@@ -1,0 +1,47 @@
+{
+  "name": "kbm_fps",
+  "display_name": "KBM - FPS",
+  "mode": "kbm",
+  "deadzone": 0.15,
+  "mouse_sensitivity": 18.0,
+  "mouse_curve": 1.4,
+  "left_stick": {
+    "type": "wasd",
+    "up": "W",
+    "down": "S",
+    "left": "A",
+    "right": "D"
+  },
+  "right_stick": {
+    "type": "mouse"
+  },
+  "triggers": {
+    "lt": {
+      "type": "mouse",
+      "button": "right",
+      "threshold": 40
+    },
+    "rt": {
+      "type": "mouse",
+      "button": "left",
+      "threshold": 40
+    }
+  },
+  "buttons": {
+    "A": { "type": "key", "key": "SPACE" },
+    "B": { "type": "key", "key": "C" },
+    "X": { "type": "key", "key": "R" },
+    "Y": { "type": "key", "key": "1" },
+    "LB": { "type": "key", "key": "Q" },
+    "RB": { "type": "key", "key": "E" },
+    "Back": { "type": "key", "key": "TAB" },
+    "Start": { "type": "key", "key": "ESC" },
+    "L3": { "type": "key", "key": "LSHIFT" },
+    "R3": { "type": "key", "key": "V" },
+    "DUp": { "type": "key", "key": "1" },
+    "DDown": { "type": "key", "key": "2" },
+    "DLeft": { "type": "key", "key": "3" },
+    "DRight": { "type": "key", "key": "4" },
+    "Guide": { "type": "none" }
+  }
+}

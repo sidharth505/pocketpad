@@ -1,0 +1,24 @@
+name: pocketpad_mobile
+description: PocketPad low-latency Android gamepad controller over Wi-Fi LAN and USB tethering.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  web_socket_channel: ^3.0.1
+  mobile_scanner: ^6.0.2
+  wakelock_plus: ^1.2.8
+  shared_preferences: ^2.3.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true

@@ -13,6 +13,7 @@ import secrets
 import socket
 import time
 from typing import Any
+from urllib.parse import urlparse
 
 from aiohttp import WSMsgType, web
 import qrcode
@@ -109,8 +110,37 @@ def get_lan_ip() -> str:
 
 
 def generate_token() -> str:
-    """Generate a short uppercase pairing token."""
-    return secrets.token_hex(3).upper()
+    """Generate an 8-character uppercase pairing token (32-bit entropy)."""
+    return secrets.token_hex(4).upper()
+
+
+def _is_loopback_ip(ip_str: str | None) -> bool:
+    if not ip_str:
+        return False
+    # Strip optional IPv6 zone index (e.g. ::1%lo)
+    clean = ip_str.split("%", 1)[0].strip()
+    try:
+        addr = ipaddress.ip_address(clean)
+    except ValueError:
+        return False
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        return addr.ipv4_mapped.is_loopback
+    return addr.is_loopback
+
+
+def _is_loopback_request(request: web.Request) -> bool:
+    """Verify request comes from loopback and any browser Origin is localhost."""
+    if not _is_loopback_ip(request.remote):
+        return False
+    origin = request.headers.get("Origin")
+    if origin:
+        try:
+            host = (urlparse(origin).hostname or "").lower()
+        except Exception:
+            return False
+        if host not in {"localhost", "127.0.0.1", "::1"}:
+            return False
+    return True
 
 
 def generate_qr_svg(uri: str) -> str:
@@ -134,6 +164,7 @@ class _WsClient:
     ws: web.WebSocketResponse
     role: str  # "phone" | "dashboard"
     name: str | None = None
+    peer_ip: str = ""
 
 
 class _DiscoveryProtocol(asyncio.DatagramProtocol):
@@ -209,6 +240,8 @@ class PocketPadServer:
         self._bcast_task: asyncio.Task[None] | None = None
 
         self._ws_clients: dict[web.WebSocketResponse, _WsClient] = {}
+        self._authorized_phone_ips: set[str] = set()
+        self._auth_failures: dict[str, list[float]] = {}
         self._last_seq: int | None = None
         self._last_packet_time: float = 0.0
         self._udp_connected: bool = False
@@ -233,13 +266,14 @@ class PocketPadServer:
         return f"pocketpad://{self.lan_ip}:{self.udp_port}:{self.ws_port}:{self.token}"
 
     def discovery_payload(self, *, ip_override: str | None = None) -> dict[str, Any]:
+        # Never broadcast the pairing token over unauthenticated LAN discovery.
         return {
             "app": "PocketPad",
             "name": self.host_name,
             "ip": ip_override or self.lan_ip,
             "udpPort": self.udp_port,
             "wsPort": self.ws_port,
-            "token": self.token,
+            "requiresToken": True,
             "version": PROTOCOL_VERSION,
         }
 
@@ -346,7 +380,17 @@ class PocketPadServer:
         self.kbm_backend.close()
 
     def _build_app(self) -> web.Application:
-        app = web.Application()
+        @web.middleware
+        async def _localhost_guard(
+            request: web.Request,
+            handler: Any,
+        ) -> web.StreamResponse:
+            # /ws handles its own role-based auth (phone token vs localhost dashboard).
+            if request.path != "/ws" and not _is_loopback_request(request):
+                return web.json_response({"ok": False, "error": "localhost_only"}, status=403)
+            return await handler(request)
+
+        app = web.Application(client_max_size=65536, middlewares=[_localhost_guard])
         app.router.add_get("/api/status", self._http_status)
         app.router.add_get("/api/qr.svg", self._http_qr_svg)
         app.router.add_get("/api/profiles", self._http_profiles)
@@ -438,24 +482,55 @@ class PocketPadServer:
             except OSError:
                 pass
 
+    def _is_rate_limited(self, peer_ip: str) -> bool:
+        now = time.monotonic()
+        recent = [ts for ts in self._auth_failures.get(peer_ip, []) if (now - ts) < 60.0]
+        if recent:
+            self._auth_failures[peer_ip] = recent
+        else:
+            self._auth_failures.pop(peer_ip, None)
+        return len(recent) >= 5
+
+    def _record_auth_failure(self, peer_ip: str) -> None:
+        now = time.monotonic()
+        recent = [ts for ts in self._auth_failures.get(peer_ip, []) if (now - ts) < 60.0]
+        recent.append(now)
+        self._auth_failures[peer_ip] = recent
+
+    def _refresh_authorized_phone_ips(self) -> None:
+        self._authorized_phone_ips = {
+            c.peer_ip for c in self._ws_clients.values() if c.role == "phone" and c.peer_ip
+        }
+
     async def _ws_handler(self, request: web.Request) -> web.WebSocketResponse:
         self._enable_tcp_nodelay(request)
-        ws = web.WebSocketResponse(heartbeat=30.0)
+        ws = web.WebSocketResponse(heartbeat=30.0, max_msg_size=65536)
         await ws.prepare(request)
 
+        peer_ip = str(request.remote or "")
         role = request.query.get("role", "").strip().lower()
         token = request.query.get("token", "").strip()
         name = request.query.get("name")
 
         client: _WsClient | None = None
         if role == "dashboard":
-            client = _WsClient(ws=ws, role="dashboard", name=name)
+            if not _is_loopback_request(request):
+                await ws.send_json({"type": "auth_error", "error": "localhost_only"})
+                await ws.close(code=4003, message=b"localhost_only")
+                return ws
+            client = _WsClient(ws=ws, role="dashboard", name=name, peer_ip=peer_ip)
         elif role == "phone":
-            if token != self.token:
+            if self._is_rate_limited(peer_ip):
+                await ws.send_json({"type": "auth_error", "error": "too_many_attempts"})
+                await ws.close(code=4029, message=b"too_many_attempts")
+                return ws
+            if not token or not secrets.compare_digest(token, self.token):
+                self._record_auth_failure(peer_ip)
                 await ws.send_json({"type": "auth_error", "error": "invalid_token"})
                 await ws.close(code=4001, message=b"invalid_token")
                 return ws
-            client = _WsClient(ws=ws, role="phone", name=name or "Phone")
+            self._auth_failures.pop(peer_ip, None)
+            client = _WsClient(ws=ws, role="phone", name=name or "Phone", peer_ip=peer_ip)
 
         if client is not None:
             await self._register_ws_client(client)
@@ -473,22 +548,48 @@ class PocketPadServer:
 
                 msg_type = data.get("type")
                 if msg_type == "auth":
-                    auth_role = str(data.get("role", "dashboard")).lower()
+                    auth_role = str(data.get("role", "")).strip().lower()
                     auth_token = str(data.get("token", "")).strip()
                     auth_name = data.get("name")
-                    if auth_role == "phone" and auth_token != self.token:
-                        await ws.send_json({"type": "auth_error", "error": "invalid_token"})
-                        await ws.close(code=4001, message=b"invalid_token")
+                    if auth_role == "dashboard":
+                        if not _is_loopback_request(request):
+                            await ws.send_json({"type": "auth_error", "error": "localhost_only"})
+                            await ws.close(code=4003, message=b"localhost_only")
+                            break
+                        client = _WsClient(
+                            ws=ws,
+                            role="dashboard",
+                            name=str(auth_name)[:64] if auth_name else None,
+                            peer_ip=peer_ip,
+                        )
+                        await self._register_ws_client(client)
+                    elif auth_role == "phone":
+                        if self._is_rate_limited(peer_ip):
+                            await ws.send_json({"type": "auth_error", "error": "too_many_attempts"})
+                            await ws.close(code=4029, message=b"too_many_attempts")
+                            break
+                        if not auth_token or not secrets.compare_digest(auth_token, self.token):
+                            self._record_auth_failure(peer_ip)
+                            await ws.send_json({"type": "auth_error", "error": "invalid_token"})
+                            await ws.close(code=4001, message=b"invalid_token")
+                            break
+                        self._auth_failures.pop(peer_ip, None)
+                        client = _WsClient(
+                            ws=ws,
+                            role="phone",
+                            name=str(auth_name)[:64] if auth_name else "Phone",
+                            peer_ip=peer_ip,
+                        )
+                        await self._register_ws_client(client)
+                    else:
+                        await ws.send_json({"type": "auth_error", "error": "invalid_role"})
+                        await ws.close(code=4001, message=b"invalid_role")
                         break
-                    client = _WsClient(
-                        ws=ws,
-                        role="phone" if auth_role == "phone" else "dashboard",
-                        name=str(auth_name) if auth_name else None,
-                    )
-                    await self._register_ws_client(client)
+                    continue
                 elif client is None:
-                    client = _WsClient(ws=ws, role="dashboard")
-                    await self._register_ws_client(client)
+                    await ws.send_json({"type": "auth_error", "error": "unauthorized"})
+                    await ws.close(code=4001, message=b"unauthorized")
+                    break
 
                 if msg_type == "ping":
                     await ws.send_json(
@@ -513,6 +614,13 @@ class PocketPadServer:
         finally:
             removed = self._ws_clients.pop(ws, None)
             if removed is not None and removed.role == "phone":
+                self._refresh_authorized_phone_ips()
+                if not self._authorized_phone_ips and self._udp_connected:
+                    self._reset_all_backends()
+                    self._udp_connected = False
+                    self._last_seq = None
+                    self._latest_state = ControllerState()
+                    await self._broadcast_state()
                 await self._broadcast_status()
 
         return ws
@@ -521,6 +629,7 @@ class PocketPadServer:
         self._ws_clients[client.ws] = client
         if client.role == "phone":
             self._last_seq = None
+            self._refresh_authorized_phone_ips()
 
         await client.ws.send_json(
             {
@@ -561,8 +670,10 @@ class PocketPadServer:
         await self._broadcast_status()
         return profile
 
-    def handle_udp_datagram(self, data: bytes, _addr: tuple[str, int]) -> None:
-        """Hot path: unpack and apply to active backend immediately with zero async/JSON overhead."""
+    def handle_udp_datagram(self, data: bytes, addr: tuple[str, int]) -> None:
+        """Hot path: reject unauthorized IPs, unpack and apply to active backend immediately."""
+        if addr[0] not in self._authorized_phone_ips:
+            return
         try:
             state = unpack_packet(data)
         except ValueError:
@@ -703,8 +814,10 @@ class PocketPadServer:
                 await ws.send_json(payload)
             except Exception:
                 stale.append(ws)
-        for ws in stale:
-            self._ws_clients.pop(ws, None)
+        if stale:
+            for ws in stale:
+                self._ws_clients.pop(ws, None)
+            self._refresh_authorized_phone_ips()
 
     async def _broadcast_all(self, payload: dict[str, Any]) -> None:
         stale: list[web.WebSocketResponse] = []
@@ -713,5 +826,7 @@ class PocketPadServer:
                 await ws.send_json(payload)
             except Exception:
                 stale.append(ws)
-        for ws in stale:
-            self._ws_clients.pop(ws, None)
+        if stale:
+            for ws in stale:
+                self._ws_clients.pop(ws, None)
+            self._refresh_authorized_phone_ips()

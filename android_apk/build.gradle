@@ -1,3 +1,10 @@
 plugins {
     id 'com.android.application' version '8.5.2' apply false
 }
+
+subprojects {
+    def customBuild = System.getenv("POCKETPAD_BUILD_DIR")
+    if (customBuild) {
+        layout.buildDirectory.set(file("${customBuild}/${project.name}"))
+    }
+}

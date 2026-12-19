@@ -8,7 +8,74 @@ from pathlib import Path
 import re
 from typing import Any
 
+from .backends.kbm_backend import MOUSE_BUTTONS, VK_CODES
+
 _SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_VALID_BUTTON_NAMES = frozenset(
+    {"A", "B", "X", "Y", "LB", "RB", "Back", "Start", "L3", "R3", "DUp", "DDown", "DLeft", "DRight", "Guide"}
+)
+_VALID_STICK_TYPES = frozenset({"xbox_left_stick", "xbox_right_stick", "wasd", "arrows", "keys", "mouse", "none"})
+
+
+def _clamp_float(value: Any, low: float, high: float, default: float) -> float:
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return default
+    if num != num:  # NaN
+        return default
+    return max(low, min(high, num))
+
+
+def _sanitize_binding(raw: Any, *, allow_xbox_trigger: bool = False) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        return {"type": "none"}
+    btype = str(raw.get("type", "none")).lower()
+    if btype == "key":
+        key = str(raw.get("key", "")).upper().strip()
+        if key not in VK_CODES:
+            raise ValueError(f"Unsupported key binding: {key!r}")
+        out: dict[str, Any] = {"type": "key", "key": key}
+    elif btype == "mouse":
+        btn = str(raw.get("button", "left")).lower().strip()
+        if btn not in MOUSE_BUTTONS:
+            raise ValueError(f"Unsupported mouse button: {btn!r}")
+        out = {"type": "mouse", "button": btn}
+    elif allow_xbox_trigger and btype in {"xbox_lt", "xbox_rt"}:
+        out = {"type": btype}
+    elif btype == "none":
+        out = {"type": "none"}
+    else:
+        raise ValueError(f"Unsupported binding type: {btype!r}")
+
+    if "threshold" in raw:
+        try:
+            thresh = int(raw["threshold"])
+        except (TypeError, ValueError):
+            thresh = 40
+        out["threshold"] = max(1, min(255, thresh))
+    return out
+
+
+def _sanitize_stick(raw: Any, default_cfg: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        return dict(default_cfg)
+    stype = str(raw.get("type", default_cfg.get("type", "none"))).lower()
+    if stype not in _VALID_STICK_TYPES:
+        raise ValueError(f"Unsupported stick type: {stype!r}")
+    out: dict[str, Any] = {"type": stype}
+    if stype in {"wasd", "arrows", "keys"}:
+        defaults = (
+            {"up": "UP", "down": "DOWN", "left": "LEFT", "right": "RIGHT"}
+            if stype == "arrows"
+            else {"up": "W", "down": "S", "left": "A", "right": "D"}
+        )
+        for direction, fallback_key in defaults.items():
+            key = str(raw.get(direction, fallback_key)).upper().strip()
+            if key not in VK_CODES:
+                raise ValueError(f"Unsupported stick key for {direction}: {key!r}")
+            out[direction] = key
+    return out
 
 DEFAULT_PROFILES: dict[str, dict[str, Any]] = {
     "xbox_default": {
@@ -157,6 +224,9 @@ class ProfileManager:
         return self.active_profile
 
     def save_profile(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(payload, dict):
+            raise ValueError("Profile payload must be a JSON object")
+
         name = str(payload.get("name", "")).strip()
         if not _SAFE_NAME_RE.match(name):
             raise ValueError("Profile name must match ^[A-Za-z0-9_-]{1,64}$")
@@ -166,19 +236,50 @@ class ProfileManager:
             raise ValueError("Profile mode must be 'xbox' or 'kbm'")
 
         existing = self._profiles.get(name, {})
+        raw_display = str(payload.get("display_name") or existing.get("display_name") or name).strip()
+        if not raw_display:
+            raw_display = name
+        display_name = raw_display[:64]
+
+        raw_triggers = payload.get("triggers", existing.get("triggers", {}))
+        if not isinstance(raw_triggers, dict):
+            raw_triggers = {}
+        triggers = {
+            "lt": _sanitize_binding(raw_triggers.get("lt", {"type": "none"}), allow_xbox_trigger=True),
+            "rt": _sanitize_binding(raw_triggers.get("rt", {"type": "none"}), allow_xbox_trigger=True),
+        }
+
+        raw_buttons = payload.get("buttons", existing.get("buttons", {}))
+        if not isinstance(raw_buttons, dict):
+            raw_buttons = {}
+        buttons: dict[str, dict[str, Any]] = {}
+        for btn_name, binding in raw_buttons.items():
+            if btn_name not in _VALID_BUTTON_NAMES:
+                raise ValueError(f"Unknown button name: {btn_name!r}")
+            buttons[btn_name] = _sanitize_binding(binding)
+
         profile: dict[str, Any] = {
             "name": name,
-            "display_name": str(payload.get("display_name") or existing.get("display_name") or name),
+            "display_name": display_name,
             "mode": mode,
-            "deadzone": float(payload.get("deadzone", existing.get("deadzone", 0.15))),
-            "mouse_sensitivity": float(
-                payload.get("mouse_sensitivity", existing.get("mouse_sensitivity", 18.0))
+            "deadzone": round(_clamp_float(payload.get("deadzone", existing.get("deadzone", 0.15)), 0.0, 0.45, 0.15), 3),
+            "mouse_sensitivity": round(
+                _clamp_float(payload.get("mouse_sensitivity", existing.get("mouse_sensitivity", 18.0)), 1.0, 100.0, 18.0),
+                2,
             ),
-            "mouse_curve": float(payload.get("mouse_curve", existing.get("mouse_curve", 1.4))),
-            "left_stick": dict(payload.get("left_stick", existing.get("left_stick", {"type": "wasd"}))),
-            "right_stick": dict(payload.get("right_stick", existing.get("right_stick", {"type": "mouse"}))),
-            "triggers": dict(payload.get("triggers", existing.get("triggers", {}))),
-            "buttons": dict(payload.get("buttons", existing.get("buttons", {}))),
+            "mouse_curve": round(
+                _clamp_float(payload.get("mouse_curve", existing.get("mouse_curve", 1.4)), 0.5, 4.0, 1.4), 2
+            ),
+            "left_stick": _sanitize_stick(
+                payload.get("left_stick", existing.get("left_stick", {"type": "wasd"})),
+                {"type": "wasd"},
+            ),
+            "right_stick": _sanitize_stick(
+                payload.get("right_stick", existing.get("right_stick", {"type": "mouse"})),
+                {"type": "mouse"},
+            ),
+            "triggers": triggers,
+            "buttons": buttons,
         }
 
         target = self.profiles_dir / f"{name}.json"

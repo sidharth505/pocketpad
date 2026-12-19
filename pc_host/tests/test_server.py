@@ -78,7 +78,8 @@ async def test_udp_discovery_response(host_server) -> None:
     assert info["ip"] == "127.0.0.1"
     assert info["udpPort"] == srv.udp_port
     assert info["wsPort"] == srv.ws_port
-    assert info["token"] == "TEST99"
+    assert "token" not in info
+    assert info["requiresToken"] is True
     assert info["version"] == 1
 
 
@@ -359,7 +360,9 @@ async def test_analog_burst_throttled_while_discrete_flushes_immediately(host_se
     ws_url = f"ws://127.0.0.1:{srv.ws_port}/ws"
 
     async with aiohttp.ClientSession() as session:
-        async with session.ws_connect(f"{ws_url}?role=dashboard") as dash_ws:
+        async with session.ws_connect(f"{ws_url}?role=phone&token=TEST99") as phone_ws, \
+                   session.ws_connect(f"{ws_url}?role=dashboard") as dash_ws:
+            await phone_ws.receive_json()  # auth_ok
             await dash_ws.receive_json()  # auth_ok
             await dash_ws.receive_json()  # initial state
             await dash_ws.receive_json()  # initial status
@@ -399,5 +402,79 @@ async def test_analog_burst_throttled_while_discrete_flushes_immediately(host_se
                 assert found_b
             finally:
                 udp_sock.close()
+
+
+@pytest.mark.asyncio
+async def test_security_udp_requires_ws_auth_and_blocks_cross_origin_and_bruteforce(host_server) -> None:
+    from pocketpad.server import _is_loopback_ip
+
+    srv, fake_xbox = host_server
+    base = f"http://127.0.0.1:{srv.ws_port}"
+    ws_url = f"ws://127.0.0.1:{srv.ws_port}/ws"
+
+    assert _is_loopback_ip("127.0.0.1") is True
+    assert _is_loopback_ip("::1") is True
+    assert _is_loopback_ip("::ffff:127.0.0.1") is True
+    assert _is_loopback_ip("192.168.1.50") is False
+
+    # 1. UDP input from unauthenticated IP must be dropped
+    udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        udp_sock.sendto(pack_packet(seq=1, buttons=BUTTON_MASKS["A"]), ("127.0.0.1", srv.udp_port))
+        await asyncio.sleep(0.03)
+        assert len(fake_xbox.states) == 0
+    finally:
+        udp_sock.close()
+
+    async with aiohttp.ClientSession() as session:
+        # 2. Cross-origin HTTP request must be rejected (403)
+        async with session.get(f"{base}/api/status", headers={"Origin": "https://evil.example"}) as resp:
+            assert resp.status == 403
+
+        # 3. Unauthenticated WS client sending non-auth message must be rejected
+        async with session.ws_connect(ws_url) as anon_ws:
+            await anon_ws.send_json({"type": "set_profile", "profile": "kbm_fps"})
+            err = await anon_ws.receive_json()
+            assert err["type"] == "auth_error"
+            assert err["error"] == "unauthorized"
+
+        # 4. Rate limit after 5 bad token attempts
+        for _ in range(5):
+            async with session.ws_connect(f"{ws_url}?role=phone&token=BAD") as bad_ws:
+                m = await bad_ws.receive_json()
+                assert m["error"] == "invalid_token"
+        async with session.ws_connect(f"{ws_url}?role=phone&token=TEST99") as locked_ws:
+            m = await locked_ws.receive_json()
+            assert m["error"] == "too_many_attempts"
+
+
+def test_profile_save_clamps_bounds_and_rejects_invalid_keys(tmp_path) -> None:
+    from pocketpad.profiles import ProfileManager
+
+    pm = ProfileManager(tmp_path / "profiles")
+    saved = pm.save_profile(
+        {
+            "name": "bounded",
+            "display_name": "  Bounded Profile  ",
+            "mode": "kbm",
+            "deadzone": 99.0,
+            "mouse_sensitivity": 999.0,
+            "mouse_curve": 0.01,
+            "buttons": {"A": {"type": "key", "key": "space"}},
+        }
+    )
+    assert saved["deadzone"] == 0.45
+    assert saved["mouse_sensitivity"] == 100.0
+    assert saved["mouse_curve"] == 0.5
+    assert saved["buttons"]["A"]["key"] == "SPACE"
+
+    with pytest.raises(ValueError):
+        pm.save_profile(
+            {
+                "name": "bad_key",
+                "mode": "kbm",
+                "buttons": {"A": {"type": "key", "key": "NOT_A_REAL_KEY"}},
+            }
+        )
 
 

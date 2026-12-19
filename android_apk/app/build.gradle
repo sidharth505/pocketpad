@@ -16,17 +16,36 @@ android {
 
     signingConfigs {
         release {
-            storeFile file("pocketpad-release.jks")
-            storePassword "pocketpad"
-            keyAlias "pocketpad"
-            keyPassword "pocketpad"
+            def propsFile = rootProject.file("keystore.properties")
+            if (propsFile.exists()) {
+                def props = new Properties()
+                propsFile.withInputStream { props.load(it) }
+                storeFile file(props["storeFile"])
+                storePassword props["storePassword"]
+                keyAlias props["keyAlias"]
+                keyPassword props["keyPassword"]
+            } else if (System.getenv("POCKETPAD_KEYSTORE")) {
+                storeFile file(System.getenv("POCKETPAD_KEYSTORE"))
+                storePassword System.getenv("POCKETPAD_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("POCKETPAD_KEY_ALIAS")
+                keyPassword System.getenv("POCKETPAD_KEY_PASSWORD")
+            } else if (file("pocketpad-release.jks").exists()) {
+                storeFile file("pocketpad-release.jks")
+                storePassword "pocketpad"
+                keyAlias "pocketpad"
+                keyPassword "pocketpad"
+            }
         }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.release
+            signingConfig (
+                signingConfigs.release.storeFile != null && signingConfigs.release.storeFile.exists()
+                    ? signingConfigs.release
+                    : signingConfigs.debug
+            )
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }

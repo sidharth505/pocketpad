@@ -29,7 +29,7 @@ pocketpad://192.168.1.42:55551:55552:A7F9C2
   ```text
   POCKETPAD_DISCOVER
   ```
-- **Response**: Host replies via UDP unicast to the sender's `(ip, port)` with a UTF-8 JSON object:
+- **Response**: Host replies via UDP unicast to the sender's `(ip, port)` with a UTF-8 JSON object (note: the pairing `token` is **never** sent in discovery responses so it cannot be sniffed or queried by other devices on the LAN):
   ```json
   {
     "app": "PocketPad",
@@ -37,7 +37,7 @@ pocketpad://192.168.1.42:55551:55552:A7F9C2
     "ip": "192.168.1.42",
     "udpPort": 55551,
     "wsPort": 55552,
-    "token": "A7F9C2",
+    "requiresToken": true,
     "version": 1
   }
   ```
@@ -90,8 +90,10 @@ Every controller state packet is **exactly 20 bytes**, **Little-Endian**, matchi
 | `0` | `0x01` | `reset_all` | Immediately release all buttons, axes, and triggers |
 | `1` | `0x02` | `keepalive` | Periodic keepalive packet (no new input change required) |
 
-### Packet Ordering & Watchdog Rules
+### Security & Access Rules
 
+- **Authenticated UDP Stream**: The host drops UDP `:55551` input packets from any IP address that does not currently have an active, token-authenticated `phone` WebSocket session on `/ws`. Disconnecting the phone WebSocket immediately revokes UDP access and resets inputs.
+- **Localhost-Only Dashboard & HTTP API**: `/`, `/api/*`, and `role=dashboard` WebSocket connections are restricted to loopback (`127.0.0.1` / `::1`) with cross-origin browser requests rejected.
 - **Monotonic Check (uint32 wraparound)**: A packet with `seq` is accepted if `seq != last_seq` and `((seq - last_seq) & 0xFFFFFFFF) < 0x80000000` (signed 32-bit modular difference > 0). Out-of-order or duplicate packets are silently dropped.
 - **Safety Watchdog**: If no valid UDP packet (input or keepalive) is received for **500 ms**, the host resets all controller/keyboard/mouse inputs to neutral.
 

@@ -44,7 +44,23 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   Future<void> _connectToHost(PocketPadHost host) async {
-    final ok = await widget.client.connect(host);
+    var targetHost = host;
+    if (targetHost.token.trim().isEmpty) {
+      final cached = widget.client.recentHosts.where(
+        (h) => h.key == targetHost.key && h.token.trim().isNotEmpty,
+      );
+      if (cached.isNotEmpty) {
+        targetHost = targetHost.copyWith(token: cached.first.token);
+      } else {
+        final enteredToken = await _promptForToken(targetHost);
+        if (!mounted || enteredToken == null || enteredToken.isEmpty) {
+          return;
+        }
+        targetHost = targetHost.copyWith(token: enteredToken);
+      }
+    }
+
+    final ok = await widget.client.connect(targetHost);
     if (!mounted) return;
     if (ok) {
       await Navigator.of(context).push(
@@ -66,6 +82,49 @@ class _ConnectScreenState extends State<ConnectScreen> {
         ),
       );
     }
+  }
+
+  Future<String?> _promptForToken(PocketPadHost host) async {
+    final controller = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF131B2C),
+        title: Text('Pair with ${host.name}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              'Enter the pairing token shown on ${host.ip} (or scan the QR code).',
+              style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(
+                labelText: 'Pairing Token',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
+            child: const Text('Connect'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    return result;
   }
 
   Future<void> _openQrScanner() async {
@@ -226,7 +285,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       (host) => _buildHostTile(
                         host: host,
                         subtitle:
-                            '${host.ip}  •  UDP ${host.udpPort} / WS ${host.wsPort}',
+                            '${host.ip}  •  UDP ${host.udpPort} / WS ${host.wsPort}  •  Token / QR required',
                         onTap: isConnecting ? null : () => _connectToHost(host),
                       ),
                     ),
@@ -242,7 +301,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     ...client.recentHosts.map(
                       (host) => _buildHostTile(
                         host: host,
-                        subtitle: '${host.ip}:${host.wsPort}  •  Token ${host.token}',
+                        subtitle: '${host.ip}:${host.wsPort}  •  Paired',
                         onTap: isConnecting ? null : () => _connectToHost(host),
                         onDelete: () => client.removeRecentHost(host),
                       ),

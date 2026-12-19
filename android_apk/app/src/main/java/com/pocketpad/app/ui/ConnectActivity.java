@@ -105,8 +105,53 @@ public class ConnectActivity extends AppCompatActivity implements ControllerClie
     }
 
     private void connectToHost(Protocol.HostInfo host) {
+        if (host.token == null || host.token.trim().isEmpty()) {
+            // Check if this host was previously paired so reconnect stays one-tap.
+            for (Protocol.HostInfo recent : client.getRecentHosts()) {
+                if (recent.key().equals(host.key()) && recent.token != null && !recent.token.trim().isEmpty()) {
+                    launchedGamepad = false;
+                    client.connect(new Protocol.HostInfo(
+                            host.name, host.ip, host.udpPort, host.wsPort, recent.token, host.version, 0L
+                    ));
+                    return;
+                }
+            }
+            showEnterTokenDialog(host);
+            return;
+        }
         launchedGamepad = false;
         client.connect(host);
+    }
+
+    private void showEnterTokenDialog(Protocol.HostInfo host) {
+        EditText input = new EditText(this);
+        input.setHint("8-character token from PC dashboard");
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        LinearLayout wrapper = new LinearLayout(this);
+        wrapper.setPadding(pad, pad / 2, pad, 0);
+        wrapper.addView(input, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        ));
+
+        new AlertDialog.Builder(this)
+                .setTitle("Pair with " + host.name)
+                .setMessage("Enter the pairing token shown on " + host.ip + " (or scan the QR code).")
+                .setView(wrapper)
+                .setPositiveButton("Connect", (d, w) -> {
+                    String entered = input.getText().toString().trim();
+                    if (entered.isEmpty()) {
+                        Toast.makeText(this, "Pairing token is required", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    launchedGamepad = false;
+                    client.connect(new Protocol.HostInfo(
+                            host.name, host.ip, host.udpPort, host.wsPort, entered, host.version, 0L
+                    ));
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void connectManual() {
@@ -211,7 +256,10 @@ public class ConnectActivity extends AppCompatActivity implements ControllerClie
             Button btnRemove = row.findViewById(R.id.btn_remove_host);
 
             tvName.setText(host.name);
-            tvSub.setText(host.ip + "  •  UDP " + host.udpPort + " / WS " + host.wsPort + "  •  " + host.token);
+            String tokenLabel = (host.token != null && !host.token.isEmpty())
+                    ? (allowDelete ? "Paired" : "Token ready")
+                    : "Token / QR required";
+            tvSub.setText(host.ip + "  •  UDP " + host.udpPort + " / WS " + host.wsPort + "  •  " + tokenLabel);
             row.setOnClickListener(v -> connectToHost(host));
 
             if (allowDelete) {

@@ -173,6 +173,7 @@ _MOUSE_FLAGS: dict[str, tuple[int, int]] = {
     "right": (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
     "middle": (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
 }
+MOUSE_BUTTONS: frozenset[str] = frozenset(_MOUSE_FLAGS.keys())
 
 # Fallback XT scan codes for testing or non-Windows environments.
 _FALLBACK_SCANCODES: dict[int, int] = {

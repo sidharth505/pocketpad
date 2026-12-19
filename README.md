@@ -17,6 +17,10 @@ PocketPad streams controller state using a compact **20-byte Little-Endian binar
 - **Local Web Dashboard (`http://127.0.0.1:55552`)**:
   - Pairing QR code, LAN IP & pairing URI, ViGEmBus/firewall status, live RTT pill, real-time SVG controller visualizer, and keybinding/profile editor.
 - **500 ms Safety Watchdog & Lifecycle Reset**: Automatically releases all held inputs if Wi-Fi drops or the phone app is backgrounded.
+- **Hardened for Shared Wi-Fi**:
+  - The Web Dashboard and REST/Profile APIs (`/`, `/api/*`, `role=dashboard`) are restricted to `127.0.0.1` (`localhost`) only.
+  - LAN discovery (`:55550`) never broadcasts the pairing token—pairing requires scanning the QR code or entering the 8-character token displayed on your laptop, with rate-limiting against brute force.
+  - UDP input (`:55551`) only accepts packets from IPs with an active, token-authenticated phone WebSocket session.
 
 ---
 
@@ -102,7 +106,11 @@ Right-click `Start_PocketPad.bat` → **Send to** → **Desktop (create shortcut
   .\.venv\Scripts\python.exe -m pytest tests -v
   ```
 - **Building the Android APK (`android_apk/`)**:
-  Requires JDK 17 and Android SDK (`compileSdk 34`, `minSdk 21`). Configure your own signing keystore in `android_apk/app/build.gradle` before running `gradle assembleRelease` / `testReleaseUnitTest`.
+  Requires JDK 17 and Android SDK (`compileSdk 34`, `minSdk 21`). By default, `assembleRelease` falls back to Android's debug signing config so contributors can build immediately; for release distribution, create `android_apk/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) or set `POCKETPAD_KEYSTORE*` environment variables, then run:
+  ```powershell
+  cd android_apk
+  gradle testReleaseUnitTest assembleRelease
+  ```
 
 ---
 

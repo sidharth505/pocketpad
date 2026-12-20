@@ -18,6 +18,7 @@ __pycache__/
 pc_host/build/
 pc_host/dist/
 pc_host/*.spec
+/PocketPad.exe
 
 # Android / Gradle / IDE
 android_apk/.gradle/

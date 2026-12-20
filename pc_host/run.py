@@ -86,6 +86,14 @@ def main(argv: list[str] | None = None) -> int:
         asyncio.run(run_server(args))
     except KeyboardInterrupt:
         pass
+    except Exception as exc:
+        logging.exception("PocketPad host stopped due to an error: %s", exc)
+        if getattr(sys, "frozen", False):
+            try:
+                input("\nPress Enter to exit...")
+            except EOFError:
+                pass
+        return 1
     return 0
 
 

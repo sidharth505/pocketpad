@@ -1,10 +1,20 @@
 # PocketPad
 
-Turn your Android phone into a low-latency wireless game controller for your Windows laptop over local Wi-Fi or USB tethering.
+Turn your Android phone into a low-latency wireless game controller for your Windows laptop — **no Python or coding required**.
+
+## Quick Start (Normal Users)
+
+1. **Download both files** from the latest release: **[PocketPad v0.1.0 Release](https://github.com/sidharth505/pocketpad/releases/tag/v0.1.0)**
+   - **`PocketPad.exe`** (Windows PC Host)
+   - **`PocketPad.apk`** (Android Controller App, Android 5.0+)
+2. **Run `PocketPad.exe`** on your Windows laptop — the dashboard opens automatically in your browser with a QR code. *(Optional: install [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) once if you want Xbox 360 controller mode; Keyboard & Mouse mode works with zero extra drivers.)*
+3. **Install `PocketPad.apk`** on your Android phone, open it, **scan the QR code** on your laptop screen, and play!
+
+*(Keep your phone and laptop on the same Wi-Fi, or use USB tethering.)*
+
+---
 
 PocketPad streams controller state using a compact **20-byte Little-Endian binary UDP packet** (`<2sIBHhhhhBBB`) and pairs over **UDP discovery (`:55550`)**, **UDP input (`:55551`)**, and **HTTP/WebSocket (`:55552`)** for QR pairing, RTT ping telemetry, profile switching, and Xbox rumble haptics.
-
-> **Direct Android APK Download:** [Download PocketPad.apk](https://github.com/sidharth505/pocketpad/raw/main/PocketPad.apk) *(Android 5.0+ / API 21+)*
 
 ---
 
@@ -47,7 +57,9 @@ PocketPad streams controller state using a compact **20-byte Little-Endian binar
 
 ## How to Set Up & Play
 
-### 1. Windows Laptop Setup
+### Running from Source (Developers)
+
+If you prefer running from Python source instead of `PocketPad.exe`:
 
 1. **Install Python 3.10+** (if not already installed).
 2. *(Recommended for Xbox 360 mode)* Install the open-source **[ViGEmBus](https://github.com/nefarius/ViGEmBus/releases)** driver once on Windows so games recognize your phone as an Xbox 360 controller. *(Keyboard & Mouse mode works without any driver.)*
@@ -62,7 +74,12 @@ PocketPad streams controller state using a compact **20-byte Little-Endian binar
    .\.venv\Scripts\python.exe run.py
    ```
    The dashboard opens automatically at `http://127.0.0.1:55552`.
-5. *(If your phone cannot reach the laptop over Wi-Fi)* Run the firewall script once in an **Administrator** PowerShell to allow UDP `55550`/`55551` and TCP `55552`:
+5. Build a standalone single-file `PocketPad.exe`:
+   ```powershell
+   cd pc_host
+   .\build_exe.ps1
+   ```
+6. *(If your phone cannot reach the laptop over Wi-Fi)* Run the firewall script once in an **Administrator** PowerShell to allow UDP `55550`/`55551` and TCP `55552`:
    ```powershell
    cd pc_host
    .\setup_firewall.ps1

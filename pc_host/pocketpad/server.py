@@ -8,9 +8,11 @@ import io
 import ipaddress
 import json
 import logging
+import os
 from pathlib import Path
 import secrets
 import socket
+import sys
 import time
 from typing import Any
 from urllib.parse import urlparse
@@ -191,6 +193,21 @@ class _InputProtocol(asyncio.DatagramProtocol):
         self.server.handle_udp_datagram(data, addr)
 
 
+def _default_web_dir(base_dir: Path) -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS) / "web"  # type: ignore[attr-defined]
+    return base_dir / "web"
+
+
+def _default_profiles_dir(base_dir: Path) -> Path:
+    if getattr(sys, "frozen", False):
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            return Path(appdata) / "PocketPad" / "profiles"
+        return Path.home() / ".pocketpad" / "profiles"
+    return base_dir / "profiles"
+
+
 class PocketPadServer:
     """Coordinates UDP discovery, UDP input, safety watchdog, and HTTP/WS APIs."""
 
@@ -220,8 +237,8 @@ class PocketPadServer:
         self.token = token or generate_token()
         self.watchdog_timeout = watchdog_timeout
 
-        self.profiles = ProfileManager(profiles_dir or (base_dir / "profiles"))
-        self.web_dir = Path(web_dir) if web_dir is not None else (base_dir / "web")
+        self.profiles = ProfileManager(profiles_dir or _default_profiles_dir(base_dir))
+        self.web_dir = Path(web_dir) if web_dir is not None else _default_web_dir(base_dir)
 
         self.xbox_backend = xbox_backend or XboxBackend(on_rumble=self._on_rumble_threadsafe)
         if xbox_backend is not None and xbox_backend.on_rumble is None:
